@@ -39,21 +39,22 @@ the file into the user layouts dir. It skips an existing file unless
 
 ## Runtime widget layouts
 
-Some layouts here target **runtime widgets** (sandboxed WASM modules or
-helper processes) instead of compiled-in packs:
+Some layouts here target **runtime widgets** instead of a compile-time pack:
 
 | File | Layout name | Widgets required |
 |---|---|---|
 | `wasm_demo.jsonc` | WASM Demo | `wasm-clock`, `wasm-cpu`, `wasm-procs`, `lua-clock`, `py-cpu` |
-| `polyglot_dashboard.jsonc` | Polyglot Dashboard | the above plus `c-ticker`, plus the `header`/`network`/`storage` packs |
+| `polyglot_dashboard.jsonc` | Polyglot Dashboard | the above plus `c-ticker`, plus runtime widget addons providing `header`/`network`/`storage` |
 | `wasm_procs_focus.jsonc` | WASM Procs Focus | `wasm-cpu`, `py-cpu`, `wasm-procs` |
 | `cpu_stats.jsonc` | CPU Stats | `py-cpu-chart`, `py-cpu`, `wasm-cpu`, `wasm-procs` |
 | `math_lab.jsonc` | Math Lab | `py-mem-regression`, `lua-histogram`, `wasm-load-stats`, `c-cpu-avg` |
 
-They need a kernel built with the opt-in `plugin-wasm` / `plugin-external`
-features and the example widgets from the
-[`xtop-cli/plugins`](https://github.com/xtop-cli/plugins) repo
-(`examples/wasm/` and `examples/external/`), installed in the user config
-dirs (`wasm/` and `external/`). Without those widgets the referenced names
-render empty areas and the kernel warns once per unknown name; see the
-plugins repo docs (`docs/wasm-widgets.md`, `docs/external-widgets.md`).
+The `wasm-*` guests are the standard runtime path: build them with
+`xtop-wasm-guest`, package a `kind = widget` / `protocol = wasm_v1` addon and
+install it with `xtop widget install`, plus the external `xtop-wasm-host`
+helper. The `lua-*`, `py-*` and node helpers target the **legacy**
+`xtop-plugin-external` host, which the standard kernel does not link; those
+names only resolve with a host that embeds it. Without the widgets, the
+referenced names render empty areas and the kernel warns once per unknown
+name; see the plugins repo docs (`docs/wasm-widgets.md`,
+`docs/external-widgets.md`).

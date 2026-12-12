@@ -1,12 +1,13 @@
 # Layout file schema (JSONC)
 
-Formal, code-grounded description of the layout format consumed by
-`xtop-layout` (crate `xtop-layout` v0.1.0). The schema is *not* enforced by a
-separate `.schema.json`: it is implemented by the serde model and the manual
-visitor in `src/model.rs`, plus the JSONC comment stripper in `src/loader.rs`.
-This document mirrors that code exactly, so it is authoritative for
-contributors and for the kernel's `xtop layout check` command (which runs the
-same `parse_layout_err` function from `src/loader.rs`).
+Formal, code-grounded description of the JSONC layout format consumed by the
+xtop kernel. The kernel owns the parser in `xtop/src/core/layout`, modeled on
+the historical `xtop-layout` crate in this repository (whose source still
+contains the serde model and manual visitor in `src/model.rs` plus the JSONC
+comment stripper in `src/loader.rs`). The crate is not published and is not a
+public Rust API. The schema is *not* enforced by a separate `.schema.json`;
+this document mirrors the parser behavior so it is authoritative for
+contributors and for the kernel's `xtop layout check` command.
 
 ## File conventions
 
@@ -14,19 +15,21 @@ same `parse_layout_err` function from `src/loader.rs`).
   the file, not the file name.
 - Files may use `.jsonc` or `.json`; JSONC (comments allowed) is the
   convention everywhere in this repo.
-- Default layout files live in `layouts/default/` (10 files: seven mode-bound
-  layouts + three `detail_*` preset extras). Only the primary `Dashboard` is
-  embedded through `DEFAULT_LAYOUT_SOURCES` in `src/loader.rs`; the other
-  files are catalog assets downloaded into the user layouts directory.
+- Default layout files live in `layouts/default/` (10 files: Dashboard, six
+  mode-bound layouts + three `detail_*` preset extras). The kernel embeds only
+  the native `Base` layout; every file in this folder is a catalog asset
+  downloaded into the user layouts directory. The historical `xtop-layout`
+  crate source still embeds a `Dashboard` default, but the kernel does not link
+  that crate.
 - The official catalog (`xtop/catalog.json`) records each file's id, display
   name, category, version, author, license, URL and SHA-256.
 - User layouts live in the platform config dir under `layouts/` — see
   `docs/authoring.md` for the concrete paths per platform.
-- A directory is loaded by `load_layouts_from_dir`: every `*.json`/`*.jsonc`
-  entry is parsed; files that fail to parse are skipped and reported on
-  stderr (see `docs/authoring.md`).
-- Layout names must be unique among defaults and user files: `merge_layouts`
-  matches names with exact, case-sensitive string equality.
+- The kernel's internal loader reads every `*.json`/`*.jsonc` entry; files
+  that fail to parse are skipped and reported on stderr (see
+  `docs/authoring.md`).
+- Layout names must be unique among catalog defaults and user files: the
+  merge matches names with exact, case-sensitive string equality.
 
 ## Document structure
 
@@ -80,7 +83,7 @@ Every area in a split (and the root) is one JSON object:
 |---|---|---|
 | `size` | number, string, or omitted | Constraint this area gets from its parent split (see below). Omitted ≡ `"*"` (fill). |
 | `widget` | string | Widget id; see `docs/authoring.md` for the ids that exist. |
-| `options` | JSON object | Optional per-widget display options (DR-UX1); only meaningful together with `widget`. Passthrough: this crate stores and serializes the object verbatim and never interprets it — the kernel hands it to the widget's renderer, which owns the semantics (see "Widget `options`" below). |
+| `options` | JSON object | Optional per-widget display options (DR-UX1); only meaningful together with `widget`. Passthrough: the parser stores and serializes the object verbatim and never interprets it — the kernel hands it to the widget's renderer, which owns the semantics (see "Widget `options`" below). |
 | `direction` | string | Split direction: `"vertical"` or `"horizontal"`, case-insensitive (`direction.to_lowercase()` is compared, so `"Vertical"`, `"VERTICAL"` etc. are accepted; anything else → error `invalid direction: <value>`). |
 | `areas` | array of area objects | Children of a split. Optional; missing/empty → an empty split that parses but renders nothing. |
 
@@ -232,18 +235,19 @@ node carries one) or `direction` + `areas`.
 
 ## Base and catalog defaults
 
-`DEFAULT_LAYOUT_SOURCES` in `src/loader.rs` embeds only `dashboard.jsonc`.
-The other nine shipped layouts (six mode layouts and three `detail_*`
-presets, DR-UX6) are external catalog assets. The kernel merges the embedded
-base with every JSONC file in the user layouts directory; external layouts
-are addressed by name and appear in file order after the base. The shipped
-files and catalog metadata are covered by unit tests
-(`test_all_shipped_layout_files_parse`,
+The kernel embeds only the native `Base` layout and merges it with every
+JSONC file in the user layouts directory; external layouts are addressed by
+name and appear in file order after the base. All ten shipped layouts in this
+repository (Dashboard, six mode layouts and three `detail_*` presets, DR-UX6)
+are external catalog assets. The historical `xtop-layout` crate source still
+contains an embedded `dashboard.jsonc` default in `src/loader.rs`, but the
+kernel does not link that crate. The shipped files and catalog metadata are
+covered by unit tests (`test_all_shipped_layout_files_parse`,
 `test_preset_extras_parse_with_widget_options`,
 `test_detail_presets_split_coverage_full_tiling`,
 `test_detail_presets_reference_registry_widget_names`):
 
-| Slot | File | `"name"` | Root structure | Widget ids used |
+| Order | File | `"name"` | Root structure | Widget ids used |
 |---|---|---|---|---|
 | 0 | `dashboard.jsonc` | `Dashboard` | vertical: `header` (3) → `horizontal` split (45%, cpu 50% + vertical split of memory/storage/network) → `processes` (52%) | header, cpu, memory, storage, network, processes |
 | 1 | `vertical.jsonc` | `Vertical` | vertical: `header` (3), `cpu` (8), `memory` (8), `storage` (6), `network` (5), `processes` (*) | header, cpu, memory, storage, network, processes |
@@ -259,7 +263,7 @@ files and catalog metadata are covered by unit tests
 Nine distinct widget ids are referenced across the defaults: `header`,
 `cpu`, `memory`, `storage`, `network`, `processes`, `disk_io` plus the
 UX8.4 arrivals `summary` and `sensors` (used by the detail presets; they are
-plain names to this crate — resolution happens at render time). None of the
+plain names to the format — resolution happens at render time). None of the
 defaults puts a `size` on the root.
 
 The mode layouts share the same shape: a 3-row `header`, the focused widget

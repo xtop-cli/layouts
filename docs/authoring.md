@@ -5,12 +5,14 @@ making it available — locally or as a community layout. The authoritative
 format description is `docs/layout-schema.md`; this guide focuses on the
 workflow and on the ids, modes and install/validation flow as implemented in
 the kernel (`xtop/src/cli/commands/layout.rs`, `xtop/src/tui/layout/engine.rs`,
-`xtop/src/tui/screen.rs`).
+`xtop/src/tui/screen.rs`). The historical `xtop-layout` crate is not
+published and is not a consumer API; the kernel owns the internal model,
+loader and modes in `xtop/src/core/layout`.
 
 ## 1. Where layouts live
 
-The crate embeds only the primary `Dashboard` layout. The other nine default
-files (six mode-bound layouts and three preset extras:
+The kernel embeds only the native `Base` layout. The ten files shipped by
+this repository (Dashboard, six mode-bound layouts and three preset extras:
 `detail_dashboard`, `detail_network`, `detail_processes`, DR-UX6) are
 external catalog assets installed with `xtop layout download <name>` or
 `xtop config download --all`. Since UX8.5 the extras are dense, full-coverage pages: `Detail
@@ -21,8 +23,8 @@ and a bottom `processes` strip, and `Detail Processes` is a compact stat
 strip (`summary` + `cpu`/`memory`/`storage`/`network`) over a full-height
 `processes` table. Custom and downloaded layouts are loaded from the **user layouts
 directory** at startup. The kernel's `core::bootstrap::load_layout_defs`
-merges the embedded Dashboard with everything `load_layouts_from_dir` finds
-there:
+merges the embedded `Base` with everything its internal `core/layout` loader
+finds there:
 
 | Platform | User config dir | User layouts dir |
 |---|---|---|
@@ -30,8 +32,9 @@ there:
 | macOS | `~/Library/Application Support/xtop` | `<config>/layouts` |
 | Windows | `%APPDATA%\xtop` | `<config>\layouts` |
 
-The `xtop-layout` crate itself never touches the filesystem layout dirs of
-users; the kernel owns the paths above (`xtop/src/config/platform/`).
+The kernel owns the paths above (`xtop/src/config/platform/`); the
+historical `xtop-layout` crate source never read or wrote user layout
+directories.
 
 ## 2. Writing a layout
 
@@ -55,10 +58,11 @@ Create a `.jsonc` file containing exactly one layout:
 Rules of thumb (full grammar: `docs/layout-schema.md`):
 
 - `"name"` must be unique. Merging is by exact, case-sensitive name: a file
-  whose name equals the embedded Dashboard *replaces it in place*; every
-  other file is appended after the base. Downloaded and user layouts share
-  the same directory and the same name-based merge rule. See
-  `docs/layout-schema.md`, "Base and catalog defaults".
+  whose name equals an installed layout (including the embedded `Base`)
+  *replaces it in place*; every other file is appended after the embedded
+  base. Downloaded and user layouts share the same directory and the same
+  name-based merge rule. See `docs/layout-schema.md`, "Base and catalog
+  defaults".
 - Use a 3-row `header` widget on top, like every default.
 - In a `"vertical"` split children stack top-to-bottom; in `"horizontal"`
   they sit side-by-side. Percentages refer to the enclosing split.
@@ -66,7 +70,7 @@ Rules of thumb (full grammar: `docs/layout-schema.md`):
 - Each widget instance can take an optional `options` object that tunes how
   *that instance* is drawn — e.g.
   `{ "widget": "processes", "options": { "cpu": "total" } }`. Options are
-  passthrough: the layout crate only stores and forwards them, renderers
+  passthrough: the layout format only stores and forwards them, renderers
   interpret them (grammar and examples: `docs/layout-schema.md`, section
   "Widget `options`"). No `options` means the widget's default behavior.
 - Validate the file before shipping it (next section).
@@ -119,8 +123,9 @@ percentage-exact or Fill-absorbed.
 
 ## 3. Validating
 
-The kernel exposes `xtop layout check` (`xtop/src/cli/commands/layout.rs`), which
-runs the exact parser of this crate (`parse_layout_err`):
+The kernel exposes `xtop layout check` (`xtop/src/cli/commands/layout.rs`),
+which runs the kernel's internal parser in `xtop/src/core/layout` (the same
+format implemented by the historical `xtop-layout` crate):
 
 ```sh
 xtop layout check my_layout.jsonc
@@ -129,16 +134,15 @@ xtop layout check my_layout.jsonc
 #  and a non-zero exit code)
 ```
 
-The underlying crate functions are also public: `parse_layout(source) ->
-Option<LayoutDef>` and `parse_layout_err(source) -> Result<LayoutDef, String>`
-(the latter is what `check` evaluates).
+The historical `xtop-layout` crate source exposes `parse_layout` and
+`parse_layout_err`, but the crate is not published and is not a public Rust
+API; use `xtop layout check` as the supported validator.
 
-While developing, prefer a directory the kernel already reads, or call the
-crate from a scratch test — but remember how *invalid files* are handled:
-`load_layouts_from_dir` skips any file that fails to parse and prints
-`[xtop-layout] skipping invalid layout file: <path>` to stderr, so a broken
-file never kills the app — it simply does not appear in the palette. It is
-easy to miss, which is why `xtop layout check` exists.
+While developing, prefer a directory the kernel already reads — but remember
+how *invalid files* are handled: the kernel's internal loader skips any file
+that fails to parse and prints `[xtop] skipping invalid layout file: <path>`
+to stderr, so a broken file never kills the app — it simply does not appear
+in the palette. It is easy to miss, which is why `xtop layout check` exists.
 
 ## 4. Making it active
 
@@ -148,11 +152,10 @@ easy to miss, which is why `xtop layout check` exists.
   name is not loaded yet, so a running instance can pick up a new file after
   `set`. The active layout name is persisted in the config and restored on
   the next run.
-- **Base layout**: only `dashboard.jsonc` is embedded. The kernel writes it
-  as an editable template when initializing assets or when
+- **Base layout**: only the native `Base` layout is embedded. The kernel
+  writes it as `layouts/base.jsonc` when initializing assets or when
   `xtop --gen-config` runs (`xtop/src/core/assets`). Existing files are
-  never overwritten. Editing it customizes the base Dashboard; overrides
-  match by `"name"`.
+  never overwritten. Overrides match by `"name"`.
 - **Catalog layouts**: every other layout is downloaded from the official
   catalog into the user layouts dir with version, author, license and
   checksum metadata. The downloaded file is a normal editable JSONC file.
@@ -167,14 +170,16 @@ compile-time allowlist, resolution happens at render time
 
 | Id | Where | Notes |
 |---|---|---|
-| `header`, `cpu`, `memory`, `storage`, `network`, `processes`, `disk_io` | Base pack (`xtop-widgets` registry) | Used by every default (mode layouts and detail presets); always available |
-| `summary`, `sensors` | Base pack registry (UX8.4 additions) | Referenced by the detail presets since UX8.5: `summary` is the load/uptime/process-count panel with sparklines, `sensors` the per-core temperature heat view (honest one-line fallback when no temp data). They resolve at render time like every other name — a layout file is valid before the pack lands, it just renders nothing for a name no renderer provides |
-| `battery`, `gpu` | Base pack registry | Registered renderers; selectable in full-screen mode, not used by any default. Their data providers are platform-dependent, so expect empty values where no source exists |
-| `samurai` (plugin widgets) | Plugins with the `RenderWidgets` capability (kernel `plugins/manager.rs`) | Referencable when the kernel is built with the plugin enabled (e.g. `plugin-samurai`). Plugin renderers take precedence over pack renderers for the same name |
+| `header`, `cpu`, `memory`, `storage`, `network`, `processes`, `disk_io` | Catalog layout widget names | Provided by runtime widget addons or plugins; not linked by the kernel |
+| `summary`, `sensors` | Catalog layout widget names (UX8.4 additions) | Referenced by the detail presets since UX8.5: `summary` is the load/uptime/process-count panel with sparklines, `sensors` the per-core temperature heat view (honest one-line fallback when no temp data). They resolve at render time like every other name — a layout file is valid before an addon provides the name |
+| `battery`, `gpu` | Catalog layout widget names | Selectable in full-screen mode, not used by any default. Their data providers are platform-dependent, so expect empty values where no source exists |
+| `base` | Native kernel renderer | The only name built into the kernel; the embedded `Base` layout uses it |
+| `samurai` (plugin widgets) | Plugins with the `RenderWidgets` capability (kernel `plugins/manager.rs`) | Referencable when a runtime plugin addon registers it. Plugin renderers take precedence over the internal renderer for the same name |
 
-Reference order at render time: plugin widgets first, then the pack chosen
-by the style config, falling back to the base pack. A typo'd or unavailable
-id **renders nothing** in that area (the area is left blank); the kernel
+Reference order at render time: plugin/runtime widgets first, then the
+internal pack table (only native `base`), then an empty area for unknown
+names. A typo'd or unavailable id **renders nothing** in that area (the
+area is left blank); the kernel
 prints a one-time stderr warning per unknown name (`xtop: layout '<name>'
 references unknown widget '<name>'` — `xtop/src/tui/layout/engine.rs`), and
 the full-screen view shows `No widget registered for '<name>'` instead.
@@ -183,8 +188,9 @@ cannot know whether an id will resolve.
 
 ## 6. Modes and thresholds
 
-The crate computes how the requested mode degrades with terminal size
-(`src/mode.rs`, `detect_effective_layout`). Exact thresholds:
+The kernel's internal layout mode module computes how the requested mode
+degrades with terminal size (`xtop/src/core/layout/mode.rs`,
+`detect_effective_layout`). Exact thresholds:
 
 | Requested mode | Terminal size | Effective layout |
 |---|---|---|
@@ -199,10 +205,11 @@ before any layout logic runs — `xtop/src/tui/screen.rs`.)
 
 Mode and layout resolution:
 
-- `DEFAULT_LAYOUT_SOURCES` in `src/loader.rs` embeds only `dashboard`
-  (`Dashboard`). The other six mode layouts are catalog assets with the
-  names `Vertical`, `Horizontal`, `CPU Focus`, `Memory Focus`,
-  `Network Focus` and `Process Focus`.
+- The kernel embeds only the native `Base` layout. The historical
+  `xtop-layout` crate still contains an embedded `Dashboard` default in its
+  source at `src/loader.rs`, but the kernel does not link that crate. The six
+  mode layouts are catalog assets with the names `Vertical`, `Horizontal`,
+  `CPU Focus`, `Memory Focus`, `Network Focus` and `Process Focus`.
 - The kernel resolves layouts by display name. `mode_from_layout_index` is a
   legacy helper for mode-ordered lists; it is not used to infer the mode of
   downloaded layouts. A layout whose name matches a built-in mode selects
@@ -230,8 +237,8 @@ What the kernel does (`xtop/src/cli/commands/layout.rs`):
    `XTOP_CATALOG_URL`).
 2. Finds the layout by catalog id or display name (case-insensitive).
 3. Downloads the raw JSONC file, verifies the catalog SHA-256, validates it
-   with `parse_layout_err`, and writes it atomically into the user layouts
-   dir under its catalog file name.
+   with the kernel's internal layout parser, and writes it atomically into
+   the user layouts dir under its catalog file name.
 4. Records version, author and license in `assets.json`.
 
 Existing files are skipped unless `--force` is used.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11
+
+- The `xtop-layout` crate remains legacy, unpublished and not a public Rust
+  API. Kernel `xtop-cli 0.1.2` internalizes the layout model/loader and
+  embeds only the native `Base` layout; user layouts are JSONC assets.
+
 ## [0.1.1] - 2026-11-21
 
 - Kept only the primary Dashboard layout embedded in the crate.

@@ -4,69 +4,62 @@
 Data-driven **layout** definitions for the [xtop](https://github.com/xtop-cli/xtop)
 TUI system monitor.
 
-This crate (`xtop-layout`) owns everything about layouts so the kernel stays
-thin:
+Layouts are plain **JSONC** files: a recursive tree of splits and widget
+leaves. The layout model, JSONC loader and layout modes live inside the xtop
+kernel (`xtop/src/core/layout`). The historical `xtop-layout` crate under
+`src/` is the implementation crate this repository grew around: it is **not
+published** and it is **not a public Rust API**. The kernel does not link it,
+and consumers never add an `xtop-layout` dependency; user layouts are JSONC
+files loaded from the platform config directory.
 
-- `model` — layout tree (`LayoutDef` → splits of areas → widget leaves),
-  serializable from JSON/JSONC, no UI dependencies.
-- `default/` — the shipped **default layout files**: the primary `Dashboard`
-  layout (the only one embedded in the crate) plus the other six mode-bound
-  layouts (`Vertical`, `Horizontal`, `CPU Focus`, `Memory Focus`, `Network
-  Focus`, `Process Focus`) and three preset extras — `Detail Dashboard`,
-  `Detail Network`, `Detail Processes` (`detail_*.jsonc`) — that showcase
-  per-widget `options` (DR-UX6). The non-base files are installed on demand
-  from the official catalog into the user config directory.
-
-  Preset table (UX8.5: dense full-monitor pages with zero orphan rows at
-  common sizes — every split is percentage-exact or Fill-absorbed, see
-  `docs/authoring.md` "Density guidance"):
-
-  | File | `"name"` | Composition at 100x34 (31 body rows) | Widgets |
-  |---|---|---|---|
-  | `detail_dashboard.jsonc` | `Detail Dashboard` | header → 18-row monitor band (cpu left, 36% side column of summary/sensors) → 13-row full-width processes | header, cpu, summary, sensors, processes |
-  | `detail_network.jsonc` | `Detail Network` | header → 22-row band (network per-iface box + summary/disk_io/memory column) → 9-row processes | header, network, disk_io, summary, memory, processes |
-  | `detail_processes.jsonc` | `Detail Processes` | header → 8-row stat strip (summary/cpu/memory/storage/network) → 23-row full-height processes | header, summary, cpu, memory, storage, network, processes |
-
-  `summary` (load/uptime/process-count panel) and `sensors` (per-core
-  temperature heat view) are the UX8.4 widget-wave arrivals placed by the
-  UX8.5 presets; names resolve at render time like every other widget id.
-  On startup the kernel writes the base `Dashboard` as an editable template
-  into the user config layouts dir. The other files are downloaded with
-  `xtop theme`/`xtop layout download` from the official catalog and are
-  never overwritten without `--force`.
-- `custom/` — **community layouts**: installable extras, shared via PRs.
-  They are listed in the official catalog and installed with
-  `xtop layout download <name>` / `xtop layout install <name>` (or copied
-  manually into `~/.config/xtop/layouts/` on Linux).
-- `loader` — loading/parsing of JSONC files and merging with user overrides.
-- `mode` — built-in layout modes and terminal-size degradation rules.
+The kernel embeds only the native `Base` layout (a single `base` widget drawn
+from sinf data). Every layout shipped by this repository is a catalog asset
+installed on demand with `xtop layout download <name>` (alias
+`xtop layout install <name>`).
 
 ## Layout structure
 
 ```
 xtop-cli/layouts/
-  src/                  xtop-layout crate (model, loader, mode)
+  src/                  historical xtop-layout crate source (not published, not an API)
   layouts/
-    default/            default layout files (Dashboard is embedded; the rest are catalog assets)
+    default/            10 shipped catalog JSONC layouts: Dashboard, six modes,
+                        three detail presets (none embedded by the kernel)
     custom/             community layouts (catalog assets, via PR)
 ```
 
+### Default catalog files
+
+| File | `"name"` | Composition at 100x34 (31 body rows) | Widgets |
+|---|---|---|---|
+| `dashboard.jsonc` | `Dashboard` | header → two-column monitor band → processes | header, cpu, memory, storage, network, processes |
+| `vertical.jsonc` | `Vertical` | stacked header, cpu, memory, storage, network, processes | header, cpu, memory, storage, network, processes |
+| `horizontal.jsonc` | `Horizontal` | header → side-by-side cpu/memory/storage/network | header, cpu, memory, storage, network |
+| `cpu_focus.jsonc` | `CPU Focus` | header → tall cpu → processes | header, cpu, processes |
+| `memory_focus.jsonc` | `Memory Focus` | header → tall memory → processes | header, memory, processes |
+| `network_focus.jsonc` | `Network Focus` | header → network + disk_io → processes | header, network, disk_io, processes |
+| `process_focus.jsonc` | `Process Focus` | header → stat strip → processes | header, cpu, memory, storage, network, processes |
+| `detail_dashboard.jsonc` | `Detail Dashboard` | header → 18-row monitor band (cpu left, 36% side column of summary/sensors) → 13-row full-width processes | header, cpu, summary, sensors, processes |
+| `detail_network.jsonc` | `Detail Network` | header → 22-row band (network per-iface box + summary/disk_io/memory column) → 9-row processes | header, network, disk_io, summary, memory, processes |
+| `detail_processes.jsonc` | `Detail Processes` | header → 8-row stat strip (summary/cpu/memory/storage/network) → 23-row full-height processes | header, summary, cpu, memory, storage, network, processes |
+
+The three detail presets showcase per-widget `options` (DR-UX6). `summary`
+(load/uptime/process-count panel) and `sensors` (per-core temperature heat
+view) are the UX8.4 widget-wave arrivals placed by the UX8.5 presets; names
+resolve at render time like every other widget id, so a layout can reference
+them before a runtime widget addon provides them. The catalog records each
+file's id, display name, category, version, author, license, URL and SHA-256.
+
 ## Use
 
-```toml
-[dependencies]
-xtop-layout = { git = "https://github.com/xtop-cli/layouts" }
+Layouts are data, not a Rust dependency. Install one from the official
+catalog, or copy a JSONC file into the user layouts directory:
+
+```sh
+xtop layout download "Dashboard"     # or any catalog id/display name
+xtop layout set "Dashboard"
+xtop layout check my_layout.jsonc
 ```
-
-```rust
-use xtop_layout::{default_layouts, merge_layouts, load_layouts_from_dir};
-
-let defaults = default_layouts();
-let custom = load_layouts_from_dir(&user_layouts_dir); // ~/.config/xtop/layouts
-let all = merge_layouts(defaults, custom); // user wins by name
-```
-
-Layout files are JSON/JSONC:
 
 ```jsonc
 {
@@ -84,7 +77,7 @@ Layout files are JSON/JSONC:
 
 `size` accepts a fixed number of rows/columns, a percentage (`"45%"`) or
 `"*"`/omitted for the remaining space. Widgets are referenced by name; the
-kernel decides which renderer each name maps to.
+kernel decides which renderer each name maps to at render time.
 
 ## Documentation
 
@@ -92,16 +85,18 @@ kernel decides which renderer each name maps to.
   area grammar, constraint syntax, comments dialect, base and catalog assets).
 - `docs/authoring.md` — step-by-step guide: writing, validating and
   installing layouts, widget ids, modes and terminal-size thresholds.
-- `docs/decisions.md` — design decision log (DR-3, unvalidated widget ids,
-  name-based merging).
+- `docs/decisions.md` — historical design decision log (DR-3, unvalidated
+  widget ids, name-based merging).
 
 ## Personalization model
 
-1. **Base**: `Dashboard` is embedded and copied as a template to
-   `~/.config/xtop/layouts/` on first run.
-2. **Catalog assets**: every other shipped layout is external. Install it
-   with `xtop layout download <name>` (or `xtop config download --all`); the
-   file lands in the user layouts directory with version, author and license
+1. **Base**: only the native `Base` layout is embedded in the kernel. It is
+   seeded as `layouts/base.jsonc` on first run (or with `xtop --gen-config`)
+   and can be overridden by a file with the same `"name"`.
+2. **Catalog assets**: every layout in this repository — Dashboard, the six
+   mode layouts and the three detail presets — is external. Install one with
+   `xtop layout download <name>` (or `xtop config download --all`); the file
+   lands in the user layouts directory with version, author and license
    metadata recorded in `assets.json`.
 3. **Overrides**: edit a file whose `"name"` matches an installed layout and
    it replaces it in place; `--force` is required to replace a downloaded
